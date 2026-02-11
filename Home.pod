@@ -54,8 +54,7 @@
 
 This document provides basic information
 for the installation, configuration and usage 
-of Tstat and the Bayesian framework for Skype
-traffic identification.  A more general
+of Tstat.  A more general
 description of the program as well as other
 documentation can be found in the Tstat homepage
 L<http://tstat.tlc.polito.it> 
