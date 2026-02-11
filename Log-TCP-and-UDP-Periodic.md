@@ -25,10 +25,10 @@ This is the format for the "log_tcp_periodic" file with the sampling of the TCP 
 |  1  |  3  | Client/Server IP addr  | -     | IP addresses of the client/server
 |  2  |  4  | Client/Server TCP port | -     | TCP port addresses for the client/server
 | | | | | |
-|  5        | time_abs_start         | ms    | Bin first packet absolute time (epoch)
-|  6        | time_rel_start         | ms    | Bin first packet since the first flow segment
-|  7        | time_rel_end           | ms    | Bin last packet since the first flow segment
-|  8        | bin_duration           | ms    | Bin duration
+|  5      | | time_abs_start         | ms    | Bin first packet absolute time (epoch)
+|  6      | | time_rel_start         | ms    | Bin first packet since the first flow segment
+|  7      | | time_rel_end           | ms    | Bin last packet since the first flow segment
+|  8      | | bin_duration           | ms    | Bin duration
 | | | | | |
 |  9  | 21  | packets                | -     | total number of packets observed form the client/server
 | 10  | 22  | RST sent               | 0/1   | 0 = no RST segment has been sent by the client/server
@@ -49,10 +49,10 @@ This is the format for the "log_tcp_periodic" file with the sampling of the TCP 
 | 38  | 40  | cwin max               | bytes | Maximum in-flight-size computed as the difference between the largest sequence number so far, and the corresponding last ACK message on the reverse path. It is an estimate of the congestion window
 | 41  | 42  | SACK sent              | -     | number of SACK messages sent
 | | | | | |
-| 43        | C Internal             | 0/1   | 1 = client has internal IP, 0 = client has external IP
-| 44        | S Internal             | 0/1   | 1 = server has internal IP, 0 = server has external IP
-| 45        | C anonymized           | 0/1   | 1 = client IP is CryptoPAn anonymized
-| 46        | S anonymized           | 0/1   | 1 = server IP is CryptoPAn anonymized
+| 43      | | C Internal             | 0/1   | 1 = client has internal IP, 0 = client has external IP
+| 44      | | S Internal             | 0/1   | 1 = server has internal IP, 0 = server has external IP
+| 45      | | C anonymized           | 0/1   | 1 = client IP is CryptoPAn anonymized
+| 46      | | S anonymized           | 0/1   | 1 = server IP is CryptoPAn anonymized
 
 
 ## Log UDP Periodic
@@ -66,10 +66,10 @@ This is the format of the "log_udp_periodic" file with the sampling of the UDP f
 |  3  | 7   | Internal               | 0/1   | 1 = IP address is internal
 |  4  | 8   | Anonymized             | 0/1   | 1 = IP address is CryptoPAN anonymized
 | | | | | |
-|  9        | time_abs_start         | ms    | Bin first packet absolute time (epoch)
-|  10       | time_rel_start         | ms    | Bin first packet since the first flow segment
-|  11       | time_rel_end           | ms    | Bin last packet since the first flow segment
-|  12       | bin_duration           | ms    | Bin duration
+|  9      | | time_abs_start         | ms    | Bin first packet absolute time (epoch)
+|  10     | | time_rel_start         | ms    | Bin first packet since the first flow segment
+|  11     | | time_rel_end           | ms    | Bin last packet since the first flow segment
+|  12     | | bin_duration           | ms    | Bin duration
 | | | | | |
 |  13 | 15  | Packets                | -     | Total number of packets observed (in the time bin) from the client/server
 |  14 | 16  | Data bytes             | bytes | Number of bytes transmitted in the payload (in the time bin)
