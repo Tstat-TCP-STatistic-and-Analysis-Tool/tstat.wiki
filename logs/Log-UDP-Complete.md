@@ -1,85 +1,71 @@
-Tstat produces a "log_udp_complete" file reporting every tracked UDP flow pair. 
-An UDP flow pair is identified when the first UDP segment is observed for 
-a UDP socket pair, and is ended when no packet has been observed (from both sides) 
-for 10s after the first packet (UDP_Singleton_Time) or 3min20s after the last data 
-packet (UDP_Idle_Time); the actual values of the timeout timers is controlled 
-by the corresponding global constants provided via the -G command line option.
+Tstat writes every tracked UDP flow in `log_udp_complete`: see
+[Log Basics](/Tstat-TCP-STatistic-and-Analysis-Tool/tstat/wiki/Log-Basics#flows) for the definition of a UDP flow. Values are separated by
+spaces, and columns are grouped by direction: C2S (client-to-server) and S2C
+(server-to-client), the client being the sender of the first packet.
 
-By default, Skype and chat protocols running over UDP are reported 
-only in a separate file (see LOG_ALL_UDP in param.h). 
-
-Columns are grouped according to C2S - Client-to-Server 
-and S2C - Server-to-Client traffic directions and values
-are separated by spaces.
-
-| C2S | S2C | Short description      | Unit  | Long description            |
+| C2S | S2C | Name | Unit | Description |
 |---|---|---|---|---|
-|  1  | 10  | Client/Server IP addr  | -     | IP addresses of client/server
-|  2  | 11  | Client/Server UDP port | -     | UDP port addresses of client/server
-|  3  | 12  | First time             | ms    | client/server first packet in absolute time (epoch)
-|  4  | 13  | Completion time        | s     | Time between the first and the last packet from the 'client'
-|  5  | 14  | Data bytes             | bytes | Number of bytes transmitted in the payload
-|  6  | 15  | Packets                | -     | Total number of packets observed from the client/server
-|  7  | 16  | Internal               | 0/1   | 1 = IP address is internal 
-|  8  | 17  | Anonymized             | 0/1   | 1 = IP address is CryptoPAN anonymized 
-|  9  | 18  | UDP Type               | -     | Protocol type (see also the udp_type enum in struct.h)
-| | | | | |
-|  19  |  -  | FQDN                   | -     | Fully Qualified Domain Name recovered using DNHunter [$]
+| 1 | 10 | `c_ip` / `s_ip` | - | IP address of the client/server |
+| 2 | 11 | `c_port` / `s_port` | - | UDP port of the client/server |
+| 3 | 12 | `*_first_abs` | ms | absolute time of the first packet from the client/server (epoch) |
+| 4 | 13 | `*_durat` | s | time between the first and the last packet from the client/server |
+| 5 | 14 | `*_bytes_all` | bytes | number of bytes sent in the UDP payload |
+| 6 | 15 | `*_pkts_all` | - | number of packets sent by the client/server |
+| 7 | 16 | `*_isint` | 0/1 | 1 if the IP address is internal |
+| 8 | 17 | `*_iscrypto` | 0/1 | 1 if the IP address is anonymized with Crypto-PAn |
+| 9 | 18 | `*_type` | - | protocol identified in each direction (see [below](#udp-type)) |
 
-If enabled at compile time by QUIC_DETAILS, some information related to QUIC flows
-is included 
-
-| Col | Short description      | Unit  | Long description            |
+| Col | Name | Unit | Description |
 |---|---|---|---|
-|  20       | QUIC SNI               | -     | SNI requested by QUIC connections [$]
-|  21       | QUIC User Agent        | -     | User Agent reported by QUIC connections [+][$]
-|  22       | QUIC Client Version    | -     | QUIC version indicated by the client
-|  23       | QUIC Server Version    | -     | QUIC version indicated by the server 
-|  24       | QUIC Zero RTT          | -     | QUIC Zero-RTT Packets
-|  25       | QUIC ECH               | bytes | QUIC length of possible Encrypted Client Hello
+| 19 | `fqdn` | - | server name recovered by DN-Hunter [$] |
+| 20 | `quic_SNI` | - | QUIC: server name indicated by the client in the TLS Client Hello [$] |
+| 21 | `quic_UA` | - | QUIC: User Agent advertised by the client (Google QUIC transport parameter), percent-encoded [$] |
+| 22 | `quic_c_vers` | - | QUIC: version of the client Initial packets (e.g., `0x00000001`) |
+| 23 | `quic_s_vers` | - | QUIC: version of the server Initial packets |
+| 24 | `quic_zero_rtt` | - | QUIC: number of 0-RTT packets |
+| 25 | `quic_ech` | bytes | QUIC: length of the Encrypted Client Hello extension, if any |
 
-[+] The QUIC User Agent is printed as a percent-encoded (URL-encoded) string
-(https://en.wikipedia.org/wiki/Percent-encoding).
+Columns 22-25 are `-` and `0` for non-QUIC flows.
 
-[$] If the --enc command line option was used, this field contains an encrypted Base64-encoded value
+[$] If the `--enc` command line option is used, this field contains an encrypted,
+Base64-encoded value (see [Privacy](/Tstat-TCP-STatistic-and-Analysis-Tool/tstat/wiki/Privacy)).
 
+If Tstat has been built with `PACKET_STATS=1` (see
+[Installation](/Tstat-TCP-STatistic-and-Analysis-Tool/tstat/wiki/Installation#build-options)), 52 more columns follow, with the same meaning
+as in the advanced set of [`log_tcp_complete`](/Tstat-TCP-STatistic-and-Analysis-Tool/tstat/wiki/Log-TCP-Complete-and-No-Complete#advanced-set)
+(except for the PSH-related ones): `c_pktsize_count`, `c_pktsize1` ... `c_pktsize10`, the
+same for the server, the inter-arrival times `c_sit1` ... `c_sit9` and `s_sit1` ... `s_sit9`,
+and the averages `*_pkts_data`, `*_pkts_data_avg`, `*_pkts_data_std`, `*_seg_cnt`,
+`*_sit_avg` and `*_sit_std`.
 
-UDP type - col. 9, 18 (see struct.h)
+## QUIC
 
-| Value | Internal      | Description                                   |
+A flow is classified as QUIC when the client and the server exchange Initial packets with the
+same version. The SNI is extracted by decrypting the client Initial packets, which is
+possible for QUIC version 1, drafts 23-32 and the mvfst versions used by Meta
+(`0xfaceb002`, `0xfaceb00e`).
+
+QUIC connections whose handshake is not observed (e.g., started before Tstat, or
+continuing on a new address after a connection migration) are classified as unknown and have
+no SNI.
+
+## UDP type
+
+`c_type` and `s_type` (columns 9 and 18) report the protocol identified in each direction:
+
+| Value | Name | Description |
 |---|---|---|
-| 0     | UDP UNKNOWN   | Unknown (unclassified)                        |
-| 1     | FIRST_RTP     | Unknown (possible unclassified RTP flow)      |
-| 2     | FIRST_RTCP    | Unknown (possible unclassified RTCP flow)     |
-| 3     | RTP           | RTP protocol                                  |
-| 4     | RTCP          | RTCP protocol                                 |
-| 5     | SKYPE_E2E     | Skype End-to-End                              |
-| 6     | SKYPE_E2O     | SkypeOut                                      |
-| 7     | SKYPE_SIG     | Skype signalling                              |
-| 8     | P2P_ED2K      | eMule ED2K protocol                           |
-| 9     | P2P_KAD       | eMule KAD (Kamdelia) protocol                 |
-| 10    | P2P_KADU      | Adunanza (eMule mod) KAD (Kamdelia) protocol  |
-| 11    | P2P_GNU       | Gnutella protocol [*]                         |
-| 12    | P2P_BT        | BitTorrent DHT protocol (only)                |
-| 13    | P2P_DC        | DirectConnect protocol [*]                    |
-| 14    | P2P_KAZAA     | KaZaa protocol [*]                            |
-| 15    | P2P_PPLIVE    | PPLive IP-TV protocol                         |
-| 16    | P2P_SOPCAST   | SopCast IP-TV protocol                        |
-| 17    | P2P_TVANTS    | TV-Ants IPTV protocol                         |
-| 18    | P2P_OKAD      | eMule obfuscated KAD protocol                 |
-| 19    | DNS           | DNS protocol                                  |
-| 20    | P2P_UTP       | BitTorrent uTP protocol (only)                |
-| 21    | P2P_UTPBT     | BitTorrent DHT and uTP protocols (mixed)      |
-| 22    | UDP_VOD       | MPEG2 PES Streaming over UDP                  |
-| 23    | P2P_PPSTREAM  | PPStream IP-TV protocol                       |
-| 24    | TEREDO        | Teredo IPv6 tunneling over UDP (mostly BitTorrent) |
-| 25    | UDP_SIP       | SIP over UDP messages                         |
-| 26    | UDP_DTLS      | DTLS protocol                                 |
-| 27    | UDP_QUIC      | QUIC protocol                                 |
-| 28   | FIRST_RTP_PLUS | Unknown (possible unclassified RTP_PLUS flow) |
-| 29    | RTP_PLUS      | RTP_PLUS (RTP/RTCP/STUN/DTLS multiplexed flow)|
-| 30    | UDP_MTURN     | Multiplexed TURN - Used by Skype & MS Teams   |
-| 31    | UDP_SYE       | SYE streaming protocol (Amazon Prime Live)    |
+| 0 | `UDP_UNKNOWN` | unknown (unclassified) |
+| 1 | `FIRST_RTP` | unknown (possible unclassified RTP flow) |
+| 2 | `FIRST_RTCP` | unknown (possible unclassified RTCP flow) |
+| 3 | `RTP` | RTP |
+| 4 | `RTCP` | RTCP |
+| 19 | `DNS` | DNS |
+| 26 | `UDP_DTLS` | DTLS |
+| 27 | `UDP_QUIC` | QUIC |
+| 28 | `FIRST_RTP_PLUS` | unknown (possible unclassified RTP_PLUS flow) |
+| 29 | `RTP_PLUS` | RTP_PLUS: RTP/RTCP/STUN/DTLS multiplexed flow (see [Log MM Complete](/Tstat-TCP-STatistic-and-Analysis-Tool/tstat/wiki/Log-MM-Complete)) |
+| 30 | `UDP_MTURN` | Multiplexed TURN, used by Skype and MS Teams |
 
-[*] Unless explicitely enabled at compilation time by P2P_OLDPROTO, these 
-obsolete protocols are actually ignored by Tstat.
+The values of the protocols no longer classified are not reused, so the logs of older
+versions of Tstat remain consistent.

@@ -1,135 +1,107 @@
-This is a working version of the document for the new v3 format for log_mm_complete, focused to
-remove legacy information support and adapt it the latest RTP/RTCP classification in Tstat
-Changes:
-- Since we are logging separate stats for SSRC, connections are split (again, since v1), in multiple
-  lines, one per SSRC.
-- The protocol type would be useless, since we are currently supporting only UDP classification
-- A mix of RTP/RTCP/DTLS/STUN/TURN/ZRTP is permitted over the same UDP flow, according to RFC7983, 
-  and we track it in a bitmask
-- We trace the multiple Payload Types for each SSRC, and count separately their packets (other stats
-  are still per-SSRC)
-- even/odd port requirements are relaxed for RTP/RTCP, but ports larger than 1024 are still required 
-  (Netbios  port 137 would be a common false positive for RTCP)
+Tstat writes statistics on the RTP and RTCP streams in `log_mm_complete`. Values are
+separated by spaces.
 
-The text below is mostly the original one, with corrections to remove TCP references.
+Each UDP flow can carry several RTP/RTCP streams, identified by their SSRC, so a flow is
+written as several rows: one for each SSRC and direction.
 
+## Classification
 
-Tstat produces a "log_mm_complete" reporting statistics for the RTP and RTCP flows. 
-The classification process exploits a finite state machine that perform checks 
-of version field, sequence numbers and payload types. In particupar,
-if in the first UDP packet:
+RTP and RTCP are identified over UDP by a finite state machine that checks the version
+field, the sequence numbers and the payload types. If the first packet of a UDP flow has:
 
-* the version field is set to 2
-* the payload type field has an admissible values (for RTP or for RTCP)
-* the UDP ports are larger than 1024  
+* the version field set to 2,
+* an admissible payload type (for RTP or RTCP),
+* both UDP ports larger than 1024 (port 137, NetBIOS, would be a common false positive),
 
-the flow is marked as possible RTP/RTCP flow (FIRST_RTP/FIRST_RTCP).
-When the second UDP segment of this UDP flow (same IP/ports) is observed, 
-then Tstat double checks if it still be interpreted as RTP/RTCP payload controlling if
+the flow is marked as a possible RTP/RTCP flow (`FIRST_RTP`/`FIRST_RTCP`). When the following
+packets are observed, Tstat checks again that they can be interpreted as RTP:
 
-* the version is equal to 2
-* a subflow with the same ssrc is already present
-* the seqno is the expected one for the ssrc subflow
+* the version is equal to 2,
+* a stream with the same SSRC is already present,
+* the sequence number is the expected one for that SSRC.
 
-If checks succede, then the flows is marked as RTP and its analysis may start.
-Any time a new ssrc subflow is found, a new record is allocated for its stats.
+If the checks succeed, the flow is marked as RTP and its analysis starts; every time a new
+SSRC is found, a new record is allocated for its statistics. For RTCP, a simpler heuristic is
+used: the version must be 2, the payload type a valid one, and both UDP ports larger than
+1024.
 
-For RTCP flows, a simpler heuristic is used:
+According to RFC 7983, RTP, RTCP, DTLS, STUN, TURN and ZRTP can be multiplexed over the same
+UDP flow, so these flows are classified as RTP_PLUS (type 29 in
+[`log_udp_complete`](/Tstat-TCP-STatistic-and-Analysis-Tool/tstat/wiki/Log-UDP-Complete#udp-type)), and the protocols observed in each
+direction are reported in a bitmask (see below).
 
-* the version must be equal to 2
-* the payload type must be a correct one
-* the UDP ports are larger than 1024 and are even/odd for RTP/RTCP. 
+## Columns
 
-If so, the flow is considered a RTCP flow and its analysis may start.
+| Col | Name | Unit | Description | Protocol |
+|---|---|---|---|---|
+| 1 | `a_proto` | R/T | R = RTP, T = RTCP | All |
+| 2 | `direction` | C/S | stream direction: C (client to server) or S (server to client) | All |
+| 3 | `c_proto` | 29/0 | client protocol: 29 = RTP_PLUS, 0 = unclassified | All |
+| 4 | `c_ip` | - | client IP address | All |
+| 5 | `c_port` | - | client UDP port | All |
+| 6 | `c_internal` | 0/1 | 1 if the client IP address is internal | All |
+| 7 | `c_iscrypto` | 0/1 | 1 if the client IP address is anonymized | All |
+| 8 | `c_mux_prot` | - | protocols multiplexed in the client direction [*] | All |
+| 9 | `s_proto` | 29/0 | server protocol: 29 = RTP_PLUS, 0 = unclassified | All |
+| 10 | `s_ip` | - | server IP address | All |
+| 11 | `s_port` | - | server UDP port | All |
+| 12 | `s_internal` | 0/1 | 1 if the server IP address is internal | All |
+| 13 | `s_iscrypto` | 0/1 | 1 if the server IP address is anonymized | All |
+| 14 | `s_mux_prot` | - | protocols multiplexed in the server direction [*] | All |
+| 15 | `packets` | - | number of packets of the stream | All |
+| 16 | `ipg` | ms | average inter-packet gap | All |
+| 17 | `jitter_avg` | ms/ts | average jitter: for RTP, computed by Tstat as in RFC 3550 [ms]; for RTCP, extracted from the RTCP header [codec timestamp units] | All |
+| 18 | `jitter_max` | ms/ts | maximum jitter (as above) | All |
+| 19 | `jitter_min` | ms/ts | minimum jitter (as above) | All |
+| 20 | `ttl_avg` | - | average Time To Live | All |
+| 21 | `ttl_max` | - | maximum Time To Live | All |
+| 22 | `ttl_min` | - | minimum Time To Live | All |
+| 23 | `starttime` | s | absolute start time (epoch) | All |
+| 24 | `duration` | s | duration | All |
+| 25 | `databytes` | bytes | data transferred | All |
+| 26 | `speed` | bit/s | average bitrate | All |
+| 27 | `SSRC` | - | SSRC of the stream | All |
+| 28 | `losses` | - | lost packets, computed with a window-based algorithm | RTP |
+| 29 | `oos` | - | out of sequence packets, computed with a window-based algorithm | RTP |
+| 30 | `dup` | - | duplicate packets, computed with a window-based algorithm | RTP |
+| 31 | `late` | - | late packets, computed with a window-based algorithm | RTP |
+| 32 | `pt_id` | - | list of the RTP payload types of the stream | RTP |
+| 33 | `pt_counters` | - | number of packets for each payload type (same order) | RTP |
+| 34 | `bogus` | - | bogus resets | RTP |
+| 35 | `rtcp_losses` | - | cumulative packet loss, extracted from the RTCP header | RTCP |
+| 36 | `rtcp_fraclost` | % | average fraction lost, extracted from the RTCP header | RTCP |
+| 37 | `rtcp_lenpack` | - | length of the associated RTP stream [packets] | RTCP |
+| 38 | `rtcp_lenbytes` | bytes | length of the associated RTP stream [bytes] | RTCP |
+| 39 | `rtt_avg` | ms | average Round Trip Time | RTCP |
+| 40 | `rtt_max` | ms | maximum Round Trip Time | RTCP |
+| 41 | `rtt_min` | ms | minimum Round Trip Time | RTCP |
+| 42 | `rtt_samples` | - | number of RTT samples | RTCP |
+| 43 | `rtcp_trunc` | - | RTCP header errors (bitmask): 1 = truncated header, 2 = too many report blocks | RTCP |
+| 44 | `rtp_max_payload` | bytes | maximum RTP payload | RTP |
+| 45 | `rtp_min_payload` | bytes | minimum RTP payload | RTP |
+| 46 | `rtp_avg_payload` | bytes | average RTP payload | RTP |
+| 47 | `rtp_stdev_payload` | bytes | standard deviation of the RTP payload | RTP |
+| 48 | `jitter8k_avg` | ms | average jitter, as for 8000 Hz audio (RFC 3550) | RTP |
+| 49 | `jitter8k_max` | ms | maximum jitter, as for 8000 Hz audio (RFC 3550) | RTP |
+| 50 | `jitter8k_min` | ms | minimum jitter, as for 8000 Hz audio (RFC 3550) | RTP |
+| 51 | `jitter90k_avg` | ms | average jitter, as for 90000 Hz video (RFC 3550) | RTP |
+| 52 | `jitter90k_max` | ms | maximum jitter, as for 90000 Hz video (RFC 3550) | RTP |
+| 53 | `jitter90k_min` | ms | minimum jitter, as for 90000 Hz video (RFC 3550) | RTP |
 
-Due to the current multiplexing of several protocols over the same flow, the procotols are
-currently classified as RTP+ (RTP_PLUS).
+[*] Bitmask of the protocols multiplexed on the flow, according to RFC 7983:
 
-| Col   | Short Description| Unit  | Long Description                                        | Protocol
-|----|-----|-----|-----|-----|
-|  1    | L7 Proto         | R/T   | R = RTP, T = RTCP                                        | All
-|  2    | Direction        | C/S   | Flow direction C (C->S) or S (S->C)
-|  3    | Client Protocol  | 29/0  | 29 = RTP+, 0 = Unclassified                              | All
-|  4    | Client IP        | -     | Client  IP addresses                              | All
-|  5    | Client port      | -     | TCP/UDP port addresses for the Client            | All
-|  6    | C Internal       | 0/1   | 1 = internal ip                                         | All
-|  7    | C Crypto         | 0/1   | 1 = encrypted ip                                        | All
-|  8    | C Mux Protocols  | -     | Multiplexed protocols [*] bitmask
-|  9    | Server Protocol  | 29/0  | 29 = RTP+, 0 = Unclassified                     | All
-| 10    | Server IP        | -     | Server IP addresses                              | All
-| 11    | Server port      | -     | TCP/UDP port addresses for the Server            | All
-| 12    | S Internal       | 0/1   | 1 = internal ip                                         | All
-| 13    | S Crypto         | 0/1   | 1 = encrypted ip                                        | All
-| 14    | S Mux Protocols  | -     | Multiplexed protocols [*] bitmask
-| 15    | Packets          | -     | Number of packets Tstat has seen belonging to the flow  | All
-| 16    | IPG              | ms    | Inter Packet Gap (IPG)                                  | All
-| 17    | Jitter AVG       | ms/ts | Jitter (average):                                       |
-|       |                  |       | - if RTP, computed by Tstat as in RFC3550 [ms]          |
-|       |                  |       | - if RTCP, extracted from the RTCP header [codec timestamps units]; |
-|       |                  |       | - if TCP, computed using only data packets [ms]         | All
-| 18    | Jitter Max       | ms/ts | Jitter (max)                                            |
-|       |                  |       | - if RTP, computed by Tstat as in RFC3550 [ms]          |
-|       |                  |       | - if RTCP, extracted from the RTCP header [codec timestamps units]
-|       |                  |       | - if TCP, computed using only data packets [ms]         | All
-| 19    | Jitter Min       | ms/ts | Jitter (min)                                            |
-|       |                  |       | - if RTP, computed by Tstat as in RFC3550 [ms]          |
-|       |                  |       | - if RTCP, extracted from the RTCP header [codec timestamps units]
-|       |                  |       | - if TCP, computed using only data packets [ms]         | All
-| 20    | TTL AVG          | -     | Time to live (TTL) (average)                            | All
-| 21    | TTL Max          | -     | Time to live (TTL) (max)                                | All
-| 22    | TTL Min          | -     | Time to live (TTL) (min)                                | All
-| 23    | Start            | s     | Start time                                              | All
-| 24    | Duration         | s     | Duration                                                | All
-| 25    | Data             | bytes | Data transfered                                         | All
-| 26    | Bitrate          | bit/s | Average speed [bit/s]                                   | All
-| 27    | SSRC             | -     | SSRC                                                    | RTP, RTCP
-| 28    | Lost pkts        | -     | Lost packets, computed by Tstat using a window based algorithm  | RTP
-| 29    | Out of seq. pkts | -     | Out of sequence packets computed by Tstat computed by Tstat using a window based algorithm  | TCP,RTP
-| 30    | Dup pkts         | -     | Duplicate packets computed by Tstat                     |
-|       |                  |       | - if RTP, computed by Tstat using a window based algorithm
-|       |                  |       | - if TCP, computed as retrasmissions                    | TCP,RTP
-| 31    | Late pkts        | -     | Late packets computed by Tstat computed by Tstat using a window based algorithm    |  RTP
-| 32    | RTP PT list      | -     | List of RTP payload type for the SSRC                   | RTP
-| 33    | RTP PT pkts list | -     | List of RTP packes for each payload type (same order)
-| 34    | Reset            | -     | Bogus reset                                             | RTP
-| 35    | Cum lost pkts    | -     | Cumulative packet loss:                                 |
-|       |                  |       | - each lost packets increments this counter,            |
-|       |                  |       | - each duplicated packets decremnets it from RTCP       | RTCP
-| 36    | Frac lost pkts   | -     | Extracted from the RTCP header [%]                      | RTCP
-| 37    | Flow length      | -     | Associated RTP flow length                              | RTCP
-| 38    | Flow length      | bytes | Associated RTP flow length                              | RTCP
-| 39    | RTT AVG          | ms    | Round Trip Time (RTT) (average)                         | TCP, RTCP
-| 40    | RTT Max          | ms    | Round Trip Time (RTT) (max)                             | TCP, RTCP
-| 41    | RTT Min          | ms    | Round Trip Time (RTT) (min)                             | TCP, RTCP
-| 42    | RTT              | ms    | Round Trip Time (RTT) (samples)                         | TCP, RTCP
-| 43    | Truncated RTCP header | - | Truncated RTCP header                                  | RTCP
-| | | | | |
-| 44    | RTP Max Payload  | bytes | RTP payload max                                         | RTP
-| 45    | RTP Min Payload  | bytes | RTP payload min                                         | RTP
-| 46    | RTP Avg Payload  | bytes | RTP payload average                                     | RTP
-| 47    | RTP Stdev Payload| bytes | RTP payload standard deviation                          | RTP
-| | | | | |
-| 48    | Jitter 8k Avg    | ms    | Jitter (average), as for 8000 Hz Audio (RFC3550)        | RTP
-| 49    | Jitter 8k Max    | ms    | Jitter (max), as for 8000 Hz Audio (RFC3550)            | RTP
-| 50    | Jitter 8k Min    | ms    | Jitter (min), as for 8000 Hz Audio (RFC3550)            | RTP
-| 51    | Jitter 8k Avg    | ms    | Jitter (average), as for 90000 Hz Video (RFC3550)       | RTP
-| 52    | Jitter 8k Max    | ms    | Jitter (max), as for 90000 Hz Video (RFC3550)           | RTP
-| 53    | Jitter 8k Min    | ms    | Jitter (min), as for 90000 Hz Video (RFC3550)           | RTP
-
-
-[*] Multiplexed Protocols according to RFC7983
 ```
    XXXXXXXX
-     ^^^^^^
-     ||||||____ RTP
-     |||||_____ RTCP
-     ||||______ DTLS
-     |||_______ STUN
-     ||________ TURN
-     |_________ ZRTP
-    ^__________ MTURN (Not in RFC7983, bit added if MTURN were ever muxed with the other flows)
+    ^^^^^^^
+    |||||||____ RTP
+    ||||||_____ RTCP
+    |||||______ DTLS
+    ||||_______ STUN
+    |||________ TURN
+    ||_________ ZRTP
+    |__________ MTURN (not in RFC 7983)
 ```
-   
- No bit set (0) means "No protocol/Unknown", while the other bits are set to 1 when a packet for that type is registered for on the flow.
- Common values should be 1 (RTP), 3 (RTP/RTCP), 7 (RTP/RTCP/DTLS), 11 (RTP/RTCP/STUN), and 15 (RTP/RTCP/DTLS/STUN).
- 
+
+No bit set (0) means "no protocol/unknown", while the other bits are set when a packet of
+that type is observed on the flow. Common values are 1 (RTP), 3 (RTP/RTCP), 7
+(RTP/RTCP/DTLS), 11 (RTP/RTCP/STUN), and 15 (RTP/RTCP/DTLS/STUN).

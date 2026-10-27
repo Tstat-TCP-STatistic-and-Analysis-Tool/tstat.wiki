@@ -1,361 +1,225 @@
-Tstat produces "log_tcp_complete" and "log_tcp_nocomplete" files which log every TCP
-connection that has been tracked.
+Tstat writes every tracked TCP connection in `log_tcp_complete` or `log_tcp_nocomplete`:
+see [Log Basics](/Tstat-TCP-STatistic-and-Analysis-Tool/tstat/wiki/Log-Basics#flows) for the definition of a connection and of the two logs.
+Values are separated by spaces, and columns are grouped by direction: C2S
+(client-to-server) and S2C (server-to-client).
 
-A TCP connection is identified when the first SYN segment is observed, and
-is ended when either:
-  - the FIN/ACK or RST segments are observed;
-  - no data packet has been observed (from both sides) for a default timeout 
-    of 10s after the opening SYN segment (TCP_Singleton_Time), or 5min after 
-    the last data packet (TCP_Idle_Time); the actual values of the timeout
-    timers is controlled by the corresponding global constants provided via the
-    -G command line option.
+`log_tcp_complete` is made of several sets of columns. The core set is always present; the
+others are optional and enabled in the `[options]` section of the
+[runtime configuration](/Tstat-TCP-STatistic-and-Analysis-Tool/tstat/wiki/Runtime-Configuration). The order of the sets is fixed:
 
-Tstat discards all the connections for which the three way handshake is not 
-properly seen. Then, in case a connection is correctly closed it is stored in 
-log_tcp_complete, otherwise in log_tcp_nocomplete. 
+| Set | Enabled by | Columns |
+|---|---|---|
+| [Core](#core-set) | always present | 42 |
+| [End to End](#end-to-end-set) | `tcplog_end_to_end = 1` | 14 |
+| [TCP Options](#tcp-options-set) | `tcplog_options = 1` | 46 |
+| [Layer 7](#layer-7-set) | `tcplog_layer7 = 1` | 24 |
+| [Advanced](#advanced-set) | `tcplog_advanced = 1`, and Tstat built with `PACKET_STATS=1` | 76 |
 
-Both files have similar format with values separated by spaces.
-Columns are grouped according to C2S - Client-to-Server 
-and S2C - Server-to-Client traffic directions. 
+`log_tcp_nocomplete` always contains only the core set.
 
-The log_tcp_complete is made by the composition of different measurements sets, 
-whose presence is controlled by variables in the [options] section of runtime.conf
-The order of the sets is hardcoded, so the structure of log_tcp_complete is always:
- - Core TCP set
- - TCP End to End set (optional)
- - TCP P2P set (optional)
- - TCP Options set (optional)
- - TCP Layer7 set (optional)
- - TCP Advanced set (optional)
+Since the column numbers depend on the enabled sets, below the optional sets are numbered
+relative to their first column; refer to the header row of the file for the actual numbers.
+The header starts with `#nn#`, where `nn` is a bitmask of the sets enabled when the file was
+created: 1 = End to End, 2 = Layer 7, 8 = TCP Options, 16 = Advanced (e.g., `#27#` means all
+sets).
 
-The structure of log_tcp_nocomplete is fixed and it will always only include 
-the Core TCP set. 
+## Core set
 
-Here it follows a brief description of the columns for each set, considering 
-that often the actual column number will depend on the mix of sets, and 
-you should refer to the header line in the file to identify the current log 
-content.
+| C2S | S2C | Name | Unit | Description |
+|---|---|---|---|---|
+| 1 | 15 | `c_ip` / `s_ip` | - | IP address of the client/server |
+| 2 | 16 | `c_port` / `s_port` | - | TCP port of the client/server |
+| 3 | 17 | `*_pkts_all` | - | total number of packets observed from the client/server |
+| 4 | 18 | `*_rst_cnt` | 0/1 | 1 if the client/server sent a RST segment |
+| 5 | 19 | `*_ack_cnt` | - | number of segments with the ACK field set to 1 |
+| 6 | 20 | `*_ack_cnt_p` | - | number of segments with the ACK field set to 1 and no data |
+| 7 | 21 | `*_bytes_uniq` | bytes | number of bytes sent in the payload (excluding retransmissions) |
+| 8 | 22 | `*_pkts_data` | - | number of segments with payload |
+| 9 | 23 | `*_bytes_all` | bytes | number of bytes sent in the payload, including retransmissions |
+| 10 | 24 | `*_pkts_retx` | - | number of retransmitted segments (including SYNs and FINs) |
+| 11 | 25 | `*_bytes_retx` | bytes | number of retransmitted bytes |
+| 12 | 26 | `*_pkts_ooo` | - | number of segments observed out of sequence |
+| 13 | 27 | `*_syn_cnt` | - | number of SYN segments observed (including retransmissions) |
+| 14 | 28 | `*_fin_cnt` | - | number of FIN segments observed (including retransmissions) |
 
-## Core/Basic TCP Set
+| Col | Name | Unit | Description |
+|---|---|---|---|
+| 29 | `first` | ms | absolute time of the first packet of the flow (epoch) |
+| 30 | `last` | ms | absolute time of the last packet of the flow (epoch) |
+| 31 | `durat` | ms | flow duration, from the first to the last packet |
+| 32 | `c_first` | ms | client first segment with payload, since the first flow segment |
+| 33 | `s_first` | ms | server first segment with payload, since the first flow segment |
+| 34 | `c_last` | ms | client last segment with payload, since the first flow segment |
+| 35 | `s_last` | ms | server last segment with payload, since the first flow segment |
+| 36 | `c_first_ack` | ms | client first ACK segment (without SYN), since the first flow segment |
+| 37 | `s_first_ack` | ms | server first ACK segment (without SYN), since the first flow segment |
+| 38 | `c_isint` | 0/1 | 1 if the client has an internal IP address |
+| 39 | `s_isint` | 0/1 | 1 if the server has an internal IP address |
+| 40 | `c_iscrypto` | 0/1 | 1 if the client IP address is anonymized with Crypto-PAn |
+| 41 | `s_iscrypto` | 0/1 | 1 if the server IP address is anonymized with Crypto-PAn |
+| 42 | `con_t` | - | connection type: bitmask of the application protocols identified by the DPI (see [below](#connection-type)) |
 
-This set contains the basic information for all TCP flows, it is always 
-included and cannot be disactivated in runtime.conf.
+## End to End set
 
-| C2S | S2C | Short description      | Unit  | Long description            |
-|----|----|----|----|----|
-|  1  | 15  | Client/Server IP addr  | -     | IP addresses of the client/server
-|  2  | 16  | Client/Server TCP port | -     | TCP port addresses for the client/server
-|  3  | 17  | packets                | -     | total number of packets observed form the client/server
-|  4  | 18  | RST sent               | 0/1   | 0 = no RST segment has been sent by the client/server
-|  5  | 19  | ACK sent               | -     | number of segments with the ACK field set to 1
-|  6  | 20  | PURE ACK sent          | -     | number of segments with ACK field set to 1 and no data
-|  7  | 21  | unique bytes           | bytes | number of bytes sent in the payload
-|  8  | 22  | data pkts              | -     | number of segments with payload
-|  9  | 23  | data bytes             | bytes | number of bytes transmitted in the payload, including retransmissions
-| 10  | 24  | rexmit pkts            | -     | number of retransmitted segments (including SYNs and FINs)
-| 11  | 25  | rexmit bytes           | bytes | number of retransmitted bytes
-| 12  | 26  | out seq pkts           | -     | number of segments observed out of sequence
-| 13  | 27  | SYN count              | -     | number of SYN segments observed (including rtx)
-| 14  | 28  | FIN count              | -     | number of FIN segments observed (including rtx)
-| | | | | |
-| 29        | First time abs         | ms    | Flow first packet absolute time (epoch)
-| 30        | Last time abs          | ms    | Flow last segment absolute time (epoch)
-| 31        | Completion time        | ms    | Flow duration since first packet to last packet
-| 32        | C first payload        | ms    | Client first segment with payload since the first flow segment
-| 33        | S first payload        | ms    | Server first segment with payload since the first flow segment
-| 34        | C last payload         | ms    | Client last segment with payload since the first flow segment
-| 35        | S last payload         | ms    | Server last segment with payload since the first flow segment
-| 36        | C first ack            | ms    | Client first ACK segment (without SYN) since the first flow segment
-| 37        | S first ack            | ms    | Server first ACK segment (without SYN) since the first flow segment
-| 38        | C Internal             | 0/1   | 1 = client has internal IP, 0 = client has external IP
-| 39        | S Internal             | 0/1   | 1 = server has internal IP, 0 = server has external IP
-| 40        | C anonymized           | 0/1   | 1 = client IP is CryptoPAn anonymized
-| 41        | S anonymized           | 0/1   | 1 = server IP is CryptoPAn anonymized
-| | | | | |
-| 42        | Connection type        | -     | Bitmap stating the connection type as identified by TCPL7 inspection engine (see protocol.h)
-| 43        | P2P type               | -     | Type of P2P protocol, as identified by the IPP2P engine (see ipp2p_tstat.h)
-| 44        | HTTP type              | -     | For HTTP flows, the identified Web2.0 content (see the http_content enum in struct.h)
+RTT and TTL measurements. If enabled, the set always follows the core set, i.e. it occupies
+columns 43-56.
 
-## E2E stat set
+| C2S | S2C | Name | Unit | Description |
+|---|---|---|---|---|
+| 43 | 50 | `*_rtt_avg` | ms | average RTT, measured as the time between a data segment and the corresponding ACK |
+| 44 | 51 | `*_rtt_min` | ms | minimum RTT |
+| 45 | 52 | `*_rtt_max` | ms | maximum RTT |
+| 46 | 53 | `*_rtt_std` | ms | standard deviation of the RTT |
+| 47 | 54 | `*_rtt_cnt` | - | number of valid RTT samples |
+| 48 | 55 | `*_ttl_min` | - | minimum Time To Live |
+| 49 | 56 | `*_ttl_max` | - | maximum Time To Live |
 
+## TCP Options set
 
-This set includes measures about RTT and TTL for TCP connections. 
-It is enabled in runtime.conf setting "tcplog_end_to_end = 1".
+TCP options and events. The set starts at column X (57 if the End to End set is enabled, 43
+otherwise).
 
-If enabled, the End-2-End stat set always follows the Core/Basic set.
-| C2S | S2C | Short description      | Unit  | Long description            |
-|----|----|----|----|----|
-| 45  | 52  | Average rtt            | ms    | Average RTT computed measuring the time elapsed between the data segment and the corresponding ACK
-| 46  | 53  | rtt min                | ms    | Minimum RTT observed during connection lifetime
-| 47  | 54  | rtt max                | ms    | Maximum RTT observed during connection lifetime
-| 48  | 55  | Stdev rtt              | ms    | Standard deviation of the RTT
-| 49  | 56  | rtt count              | -     | Number of valid RTT observation
-| 50  | 57  | ttl_min                | -     | Minimum Time To Live
-| 51  | 58  | ttl_max                | -     | Maximum Time To Live
-||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||
+| C2S | S2C | Name | Unit | Description |
+|---|---|---|---|---|
+| X | X+23 | `*_f1323_opt` | 0/1 | window scale option sent |
+| X+1 | X+24 | `*_tm_opt` | 0/1 | timestamp option sent |
+| X+2 | X+25 | `*_win_scl` | - | window scale factor |
+| X+3 | X+26 | `*_sack_opt` | 0/1 | SACK option set |
+| X+4 | X+27 | `*_sack_cnt` | - | number of SACK messages sent |
+| X+5 | X+28 | `*_mss` | bytes | MSS declared |
+| X+6 | X+29 | `*_mss_max` | bytes | maximum segment size observed |
+| X+7 | X+30 | `*_mss_min` | bytes | minimum segment size observed |
+| X+8 | X+31 | `*_win_max` | bytes | maximum receiver window announced (scaled by the window scale factor) |
+| X+9 | X+32 | `*_win_min` | bytes | minimum receiver window announced (scaled by the window scale factor) |
+| X+10 | X+33 | `*_win_0` | - | number of segments announcing a zero receiver window |
+| X+11 | X+34 | `*_cwin_max` | bytes | maximum in-flight size, i.e. the difference between the largest sequence number so far and the corresponding last ACK on the reverse path (an estimate of the congestion window) |
+| X+12 | X+35 | `*_cwin_min` | bytes | minimum in-flight size |
+| X+13 | X+36 | `*_cwin_ini` | bytes | first in-flight size, i.e. bytes sent before receiving the first ACK |
+| X+14 | X+37 | `*_pkts_rto` | - | number of segments retransmitted after a timeout |
+| X+15 | X+38 | `*_pkts_fs` | - | number of segments retransmitted by Fast Retransmit (three duplicate ACKs) |
+| X+16 | X+39 | `*_pkts_reor` | - | number of reordered packets |
+| X+17 | X+40 | `*_pkts_dup` | - | number of network duplicates |
+| X+18 | X+41 | `*_pkts_unk` | - | number of segments out of sequence or duplicated, not classified as a specific event |
+| X+19 | X+42 | `*_pkts_fc` | - | number of segments retransmitted to probe the receiver window |
+| X+20 | X+43 | `*_pkts_unrto` | - | number of unnecessary retransmissions after a timeout |
+| X+21 | X+44 | `*_pkts_unfs` | - | number of unnecessary retransmissions after a Fast Retransmit |
+| X+22 | X+45 | `*_syn_retx` | 0/1 | 1 if retransmitted SYN segments have a different initial sequence number |
 
-## P2P stats
+## Layer 7 set
 
-This set includes P2P specific information (the general P2P type is included in the Core set). 
-It is enabled in runtime.conf setting "tcplog_p2p = 1".
-The P2P set will start at column Y (Y being 45 or 59, depending on the
-status of the E2E stat set). All the other columns will be relative to Y
+Application layer information (HTTP, TLS, DNS). The set starts at column K, which depends
+on the other enabled sets (103 if all of them are enabled).
 
-| Col | Short description      | Unit  | Long description            |
-|----|----|----|----|
-| Y         | P2P subtype            | -     | P2P protocol message type, as identified by the IPP2P engine (see ipp2p_tstat.c)
-| Y+1       | ED2K Data              | -     | For P2P ED2K flows, the number of data messages
-| Y+2       | ED2K Signaling         | -     | For P2P ED2K flows, the number of signaling (not data) messages
-| Y+3       | ED2K C2S               | -     | For P2P ED2K flows, the number of client<->server messages
-| Y+4       | ED2K C2C               | -     | For P2P ED2K flows, the number of client<->client messages
-| Y+5       | ED2K Chat              | -     | For P2P ED2K flows, the number of chat messages 
+| Col | Name | Unit | Description |
+|---|---|---|---|
+| K | `http_req_cnt` | - | number of HTTP requests (GET/POST/HEAD/...) from the client (HTTP connections) |
+| K+1 | `http_res_cnt` | - | number of HTTP responses from the server (HTTP connections) |
+| K+2 | `http_res` | - | first HTTP response code from the server (HTTP connections) |
+| K+3 | `c_pkts_push` | - | number of PSH-separated messages from the client |
+| K+4 | `s_pkts_push` | - | number of PSH-separated messages from the server |
+| K+5 | `c_tls_SNI` | - | TLS: server name indicated by the client in the Client Hello [$] |
+| K+6 | `s_tls_SCN` | - | TLS: subject CN of the server certificate [$] |
+| K+7 | `c_npnalpn` | - | TLS: bitmap of the NPN/ALPN negotiation of the client (see below) |
+| K+8 | `s_npnalpn` | - | TLS: bitmap of the NPN/ALPN negotiation of the server (see below) |
+| K+9 | `tls_session_stat` | - | TLS: bitmap of the session management information (see below) |
+| K+10 | `c_last_handshakeT` | ms | TLS: time of the last client packet before the first Application Data, since the first flow segment |
+| K+11 | `s_last_handshakeT` | ms | TLS: time of the last server packet before the first Application Data, since the first flow segment |
+| K+12 | `c_appdataT` | ms | TLS: time of the first client Application Data message, since the first flow segment |
+| K+13 | `s_appdataT` | ms | TLS: time of the first server Application Data message, since the first flow segment |
+| K+14 | `c_appdataB` | bytes | TLS: relative sequence number of the first client Application Data message |
+| K+15 | `s_appdataB` | bytes | TLS: relative sequence number of the first server Application Data message |
+| K+16 | `fqdn` | - | server name recovered by DN-Hunter [$] |
+| K+17 | `dns_rslv` | - | IP address of the DNS resolver used by the client |
+| K+18 | `req_tm` | ms | absolute time of the DNS request (epoch) |
+| K+19 | `res_tm` | ms | absolute time of the DNS response (epoch) |
+| K+20 | `http_hostname` | - | value of the HTTP `Host:` header of the first request (HTTP connections) [$] |
+| K+21 | `c_TLSvers` | - | TLS: versions supported by the client (see below) |
+| K+22 | `s_TLSvers` | - | TLS: version selected by the server (see below) |
+| K+23 | `dns_enc` | 0/1 | 1 if the IP address of the DNS resolver is anonymized |
 
-## TCP options set
+[$] If the `--enc` command line option is used, this field contains an encrypted,
+Base64-encoded value (see [Privacy](/Tstat-TCP-STatistic-and-Analysis-Tool/tstat/wiki/Privacy)).
 
-This set includes specific TCP protocol statistics. 
-It is enabled in runtime.conf setting "tcplog_options = 1".
+### NPN/ALPN
 
-The TCP options set will start at column X (X depending on the
-status of the E2E and P2P stat sets). All the other columns will be relative to X
-
-| C2S | S2C | Short description      | Unit  | Long description            |
-|----|----|----|----|----|
-| X    | X+23 | RFC1323 ws             | 0/1   | Window scale option sent
-| X+1  | X+24 | RFC1323 ts             | 0/1   | Timestamp option sent
-| X+2  | X+25 | window scale           | -     | Scaling values negotiated [scale factor]
-| X+3  | X+26 | SACK req               | 0/1   | SACK option set
-| X+4  | X+27 | SACK sent              | -     | number of SACK messages sent
-| X+5  | X+28 | MSS                    | bytes | MSS declared
-| X+6  | X+29 | max seg size           | bytes | Maximum segment size observed
-| X+7  | X+30 | min seg size           | bytes | Minimum segment size observed
-| X+8  | X+31 | win max                | bytes | Maximum receiver window announced (already scale by the window scale factor)
-| X+9  | X+32 | win min                | bytes | Maximum receiver windows announced (already scale by the window scale factor)
-| X+10 | X+33 | win zero               | -     | Total number of segments declaring zero as receiver window
-| X+11 | X+34 | cwin max               | bytes | Maximum in-flight-size computed as the difference between the largest sequence number so far, and the corresponding last ACK message on the reverse path. It is an estimate of the congestion window
-| X+12 | X+35 | cwin min               | bytes | Minimum in-flight-size
-| X+13 | X+36 | initial cwin           | bytes | First in-flight size, or total number of unack-ed bytes sent before receiving the first ACK segment
-| X+14 | X+37 | rtx RTO                | -     | Number of retransmitted segments due to timeout expiration
-| X+15 | X+38 | rtx FR                 | -     | Number of retransmitted segments due to Fast Retransmit (three dup-ack)
-| X+16 | X+39 | reordering             | -     | Number of packet reordering observed
-| X+17 | X+40 | net dup                | -     | Number of network duplicates observed
-| X+18 | X+41 | unknown                | -     | Number of segments not in sequence or duplicate which are not classified as specific events
-| X+19 | X+42 | flow control           | -     | Number of retransmitted segments to probe the receiver window
-| X+20 | X+43 | unnece rtx RTO         | -     | Number of unnecessary transmissions following a timeout expiration
-| X+21 | X+44 | unnece rtx FR          | -     | Number of unnecessary transmissions following a fast retransmit
-| X+22 | X+45 | != SYN seqno           | 0/1   | 1 = retransmitted SYN segments have different initial seqno
-
-## Layer 7 Set
-
-This set includes Layer7 and Application specific information (HTTP, TLS). 
-It is enabled in runtime.conf setting "tcplog_layer7 = 1".
-The Layer 7 set will start at column K (K depending on the
-status of the other stat sets). All the other columns will be relative to K.
-
-| Column | Short description         | Unit  | Long description            |
-|----|----|----|----|
-| K         | HTTP Request count        | -     | Number of HTTP Requests (GET/POST/HEAD) seen in the C2S direction (for HTTP connections)
-| K+1       | HTTP Response count       | -     | Number of HTTP Responses (HTTP) seen in the S2C direction (for HTTP connections)
-| K+2       | First HTTP Response       | -     | First HTTP Response code seen in the server->client communication (for HTTP connections)
-| K+3       | PSH-separated C2S         | -     | number of push separated messages C2S
-| K+4       | PSH-separated S2C         | -     | number of push separated messages S2C
-| K+5       | TLS Client Hello SNI      | -     | For TLS flows, the server name indicated by the client in the Hello message extensions [*][$]
-| K+6       | TLS Server Hello SCN      | -     | For TLS flows, the subject CN name indicated by the server in its certificate [$]
-| K+7       | TLS Client NPN/ALPN       | -     | For TLS flows, a bitmap representing the usage of NPN/ALPN for HTTP2/SPDY negotiation 
-| K+8       | TLS Server NPN/ALPN       | -     | For TLS flows, a bitmap representing the usage of NPN/ALPN for HTTP2/SPDY negotiation
-| K+9       | TLS Session Status        | -     | For TLS flows, a bitmap representing TLS Session management information
-| K+10      | TLS Client Last Handshake | ms    | For TLS flows, time of Client last packet seen before first Application Data (relative)
-| K+11      | TLS Server Last Handshake | ms    | For TLS flows, time of Server last packet seen before first Application Data (relative)
-| K+12      | TLS Client App Data Time  | ms    | For TLS flows, time between the Client first Application Data message and the first flow segment
-| K+13      | TLS Server App Data Time  | ms    | For TLS flows, time between the Server first Application Data message and the first flow segment
-| K+14      | TLS Client App Data Bytes | bytes | For TLS flows, relative sequence number for the Client first Application Data message
-| K+15      | TLS Server App Data Bytes | bytes | For TLS flows, relative sequence number for the Client first Application Data message
-| | | | |
-| K+16      | FQDN                      | -     | Fully Qualified Domain Name recovered using DNHunter [$]
-| K+17      | IP of DNS resolver        | -     | IP address of the contacted DNS resolver
-| K+18      | DNS request time          | ms    | unixtime (in ms) of the DNS request 
-| K+19      | DNS response time         | ms    | unixtime (in ms) of the DNS response 
-| K+20      | HTTP Hostname             | -     | Content of the HTTP request "Host:" header field (for HTTP connections) [$]
-| | | | |
-| K+21      | TLS Client Supported Versions | - | For TLS flows, sequence of supported TLS versions advertized by the Client (TLS 1.3)
-| K+22      | TLS Server Supported Version  | - | For TLS flows, supported TLS version declared by the Server (TLS 1.3)
-| | | | |
-| K+23      | DNS resolver encrypted    | -     | 1 if the IP address of the DNS resolver is encrypted, 0 otherwise
-
-NPN (Next Protocol Negotiation) is the old TLS mechanism to negotiate the application layer 
-to be used over TLS, identified by the code 0x3374 followed, possibly, by a list of supported 
-protocols. It has been replaced by ALPN (Application-Layer Protocol Negotiation), RFC 7301,
-identified by the code 0x0010 followed by the explicit list of supported protocols.
-Both options can be used by the browser (client), while the server usually supports only one of them.
-The NPN/ALPN bitmap possible values are the following:
+NPN (Next Protocol Negotiation, extension 0x3374) is the old TLS mechanism to negotiate the
+application layer protocol, replaced by ALPN (Application-Layer Protocol Negotiation,
+RFC 7301, extension 0x0010). Both can be used by the client, while the server usually
+supports only one of them. The bitmap values are:
 
 ```
 0000 0000
 ^^^^ ^^^^
-|||| ||||_____ NPN used, no explicit value negotiated (implicitely SPDY)
+|||| ||||_____ NPN used, no explicit value negotiated (implicitly SPDY)
 |||| |||______ NPN used, HTTP/1.x negotiated
 |||| ||_______ NPN used, SPDY negotiated
 |||| |________ NPN used, HTTP/2 negotiated
 ||||
-||||__________ ALPN used, no explicit value negotiated 
+||||__________ ALPN used, no explicit value negotiated
 |||___________ ALPN used, HTTP/1.x negotiated
 ||____________ ALPN used, SPDY negotiated
 |_____________ ALPN used, HTTP/2 negotiated
 ```
 
-### TLS 1.3 Support
+### TLS versions and session management
 
-TLS 1.3 introduced the "Supported Versions" extension (0x002b). If TLS 1.3 is used, the Client supported version indicates the
-preferred TLS versions supported by the client, and the Server indicates the one chosen by the server, as contained in the 
-"Supported Versions" extension (0x002b). If a previous TLS version is used, the Version field of the "Client Hello" and 
-"Server Hello" message are reported.
+TLS 1.3 introduced the "Supported Versions" extension (0x002b). If it is used, `c_TLSvers`
+lists the versions supported by the client and `s_TLSvers` contains the version chosen by the
+server. Otherwise, the version fields of the Client Hello and Server Hello messages are
+reported.
 
-Field K+9 (TLS Session Status) is a bitmap encoding various aspects of Session Reuse introduced by TLS 1.3.
-Previously it was either 0 (the Client Hello is not carrying a session ID), or 1 (the Client is trying to resume an old session).
-These are the only values possible for TLS versions <=1.2. 
-Starting TLS 1.3, the original Session ID field is a legacy one, alwas carrying e generic opaque value, while 
-the actual negotiation is done using other Extension Fields, whose presence is what is encoded in the bitmap. 
+`tls_session_stat` encodes how sessions are resumed. Up to TLS 1.2 it is either 0 (the Client
+Hello does not carry a session ID) or 1 (the client tries to resume a session). In TLS 1.3 the
+session ID is a legacy field, always present, and the resumption is negotiated with other
+extensions, whose presence is encoded in the bitmap:
 
 ```
 0000 0000
    ^ ^^^^
    | ||||_____ Client Hello carried a Session ID (0/1 for TLS<=1.2, always 1 for TLS 1.3)
-   | |||______ Client Hello carried a Pre-Shared Key Extension (TLS 1.3 only)
-   | ||_______ Client Hello carried a Early Data Indication Extension (TLS 1.3 only)
-   | |________ Server Hello carried a Pre-Shared Key Extension (TLS 1.3 only)
+   | |||______ Client Hello carried a Pre-Shared Key extension (TLS 1.3 only)
+   | ||_______ Client Hello carried an Early Data Indication extension (TLS 1.3 only)
+   | |________ Server Hello carried a Pre-Shared Key extension (TLS 1.3 only)
    |__________ Server Hello indicated a Hello Retry Request (TLS 1.3 only)
+```
 
-``` 
+## Advanced set
 
-[*] For Facebook Zero flows, the "TLS Client Hello SNI" contains the SNI included in the CHLO opening frame.
-[$] If the --enc command line option was used, this field contains an encrypted Base64-encoded value
+Statistics on the first messages and segments of the flow, available only if Tstat has been
+built with `PACKET_STATS=1` (see [Installation](/Tstat-TCP-STatistic-and-Analysis-Tool/tstat/wiki/Installation#build-options)); otherwise,
+enabling the set adds no columns. All the columns are named in the header row:
 
-## Advanced Set
+| Name | Description |
+|---|---|
+| `c_msgsize_count`, `c_msgsize1` ... `c_msgsize10` | number of PSH-delimited messages from the client, and sizes of the first 10 |
+| `s_msgsize_count`, `s_msgsize1` ... `s_msgsize10` | the same for the server |
+| `c_pktsize_count`, `c_pktsize1` ... `c_pktsize10` | number of segments with payload from the client, and sizes of the first 10 |
+| `s_pktsize_count`, `s_pktsize1` ... `s_pktsize10` | the same for the server |
+| `c_sit1` ... `c_sit9` | inter-arrival times [ms] of the first 10 client segments with payload |
+| `s_sit1` ... `s_sit9` | the same for the server |
+| `c_pkts_data`, `c_pkts_data_avg`, `c_pkts_data_std` | number of client segments with payload, and average and standard deviation of their size [bytes] |
+| `s_pkts_data`, `s_pkts_data_avg`, `s_pkts_data_std` | the same for the server |
+| `c_seg_cnt`, `c_sit_avg`, `c_sit_std` | number of client segments with payload (0 if less than 2), and average and standard deviation of their inter-arrival time [ms] |
+| `s_seg_cnt`, `s_sit_avg`, `s_sit_std` | the same for the server |
+| `c_pkts_push`, `s_pkts_push` | number of segments with payload and the PSH flag, from the client/server |
 
-This set includes advanced information for the TCP flows, seldom used
-and that must be activated at compile time. 
-It is enabled in runtime.conf setting "tcplog_advanced = 1".
+## Connection type
 
-Due to the dependency on compile time options, refer to the header row
-and the source code for the meaning of the additional columns.
+`con_t` (column 42) is a bitmask of the application protocols identified by the DPI:
 
-**Notes:**
+| Value | Protocol |
+|---|---|
+| 0 | Unknown |
+| 1 | HTTP |
+| 2 | RTSP |
+| 4 | RTP |
+| 16 | RTCP |
+| 1024 | SMTP |
+| 2048 | POP3 |
+| 4096 | IMAP4 |
+| 8192 | SSL/TLS |
+| 32768 | SSH 2.0/1.99 |
+| 65536 | RTMP |
 
-For advanced users, the current log composition is also encoded as a 'magic number'
-in the first characters of the header line, that starts with "|nn|", 'nn' being
-a bitmask indicating which set were active at the time of the logging. Interested
-users should refer to tstat.h for the bitmask values.
-
-Connection type - col. 42 Core Set (see protocol.h)
-
-| Bitmask Value | Protocol                    |
-|----|----|
-|             0 | Unknown protocol            |
-|             1 | HTTP protocol               |
-|             2 | RTSP protocol               |
-|             4 | RTP protocol                |
-|             8 | ICY protocol                |
-|            16 | RTCP protocol               |
-|            32 | MSN protocol                |
-|            64 | YMSG protocol               |
-|           128 | XMPP protocol               |
-|           256 | P2P protocol                |
-|           512 | SKYPE protocol              |
-|          1024 | SMTP protocol               |
-|          2048 | POP3 protocol               |
-|          4096 | IMAP4 protocol              |
-|          8192 | SSL/TLS protocol            |
-|         16384 | ED2K protocol (obfuscated)  | 
-|         32768 | SSH 2.0/1.99 protocol       | 
-|         65536 | RTMP protocol               | 
-|        131072 | Bittorrent MSE/PE protocol  | 
-|        262144 | Facebook Zero protocol [*]  | 
-
-Since the connection type is a bitmask, it's possible to have combinated
-values. Common combinations are 257 (HTML and P2P), or 16640 (P2P and OBF).
-
-[*] As of 28/10/16, Facebook seems to be using this protocol in the
-mobile apps, instead of TLS, to secure transfer HTTP/2. The framing makes it
-similar to a lightweight QUIC framing over TCP.
-
-P2P type - col. 43 Core Set (see ipp2p_tstat.h)
-
-| Bitmask n-th bit   | Internal         | Protocol               |
-|----|----|----|
-| 1                  | IPP2P_ED2K       | eMule                  |
-| 2                  | IPP2P_DATA_KAZAA | Kazaa Data [*]         |
-| 3                  | IPP2P_DATA_ED2K  | Ed2k Data              |
-| 4                  | IPP2P_DATA_DC    | DirectConnect++ Data[*]|
-| 5                  | IPP2P_DC         | DirectConnect++[*]     |
-| 6                  | IPP2P_DATA_GNU   | Gnutella Data [*]      |
-| 7                  | IPP2P_GNU        | Gnutella [*]           |
-| 8                  | IPP2P_KAZAA      | Kazaa [*]              |
-| 9                  | IPP2P_BIT        | BitTorrent             |
-| 10                 | IPP2P_APPLE      | Apple [*]              |
-| 11                 | IPP2P_SOUL       | SoulSeek [*]           |
-| 12                 | IPP2P_WINMX      | WinMX [*]              |
-| 13                 | IPP2P_ARES       | Ares [*]               |
-| 14                 | IPP2P_MUTE       | Mute [*]               |
-| 15                 | IPP2P_WASTE      | Waste [*]              |
-| 16                 | IPP2P_XDCC       | XDCC [*]               |
-| 17                 | IPP2P_KAD        | eMule KAD              |
-| 18                 | IPP2P_KADU       | Adunanza (eMule mod)   |
-||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||
-
-[*] Unless explicitely enabled at compilation time by P2P_OLDPROTO, these 
-obsolete protocols are actually ignored by Tstat.
-
-
-HTTP Web2.0 type - Col 44 Core Set (see struct.h)
-| Type  | Internal           | Description                               |
-|----|----|----|
-| 1     | HTTP_GET           | Unclassified GET command                  |
-| 2     | HTTP_POST          | Unclassified POST command                 |
-| 3     | HTTP_MSN           | MSN Chat command tunneled over HTTP (POST)|
-| 4     | HTTP_RTMPT         | RTMPT - RTMP over HTTP Tunnel (POST)      |
-| 5     | HTTP_YOUTUBE_VIDEO | YouTube video content download (GET)      |
-| 6     | HTTP_VIDEO_CONTENT | Generic FLV or MP4 video download (GET)   |
-| 7     | HTTP_VIMEO         | Vimeo video content download (GET)        |
-| 8     | HTTP_WIKI          | Wikipedia (GET)                           |
-| 9     | HTTP_RAPIDSHARE    | RapidShare file download (GET)            |
-| 10    | HTTP_MEGAUPLOAD    | MegaUpload file download (GET)            |
-| 11    | HTTP_FACEBOOK      | Facebook-related connections (GET/POST)   |
-| 12    | HTTP_ADV           | Site advertisement (GET)                  |
-| 13    | HTTP_FLICKR        | Flickr photo download (GET)               |
-| 14    | HTTP_GMAPS         | GoogleMaps images (GET)                   |
-| 15    | HTTP_NETFLIX       | Netflix video streaming (GET)             |
-| 16    | HTTP_YOUTUBE_SITE  | YouTube site content download (GET)       |
-| 17    | HTTP_SOCIAL        | Localized social-networking (GET/POST) [+]|
-| 18    | HTTP_FLASHVIDEO    | Generic FLV video download (GET) [=]      |
-| 19    | HTTP_MEDIAFIRE     | MediaFire file download (GET)             |
-| 20    | HTTP_HOTFILE       | Hotfile.com file download (GET)           |
-| 21    | HTTP_STORAGE       | Storage.to file download (GET)            |
-| 22    | HTTP_YOUTUBE_204   | YouTube "pre-loading" (GET) [%]	         |
-| 23    | HTTP_YOUTUBE_VIDEO204    | YouTube "pre-loading" and video (GET)[%]     |
-| 24    | HTTP_YOUTUBE_SITE_DIRECT | YouTube: video request on YouTube site (GET) [~] |
-| 25    | HTTP_YOUTUBE_SITE_EMBED  | YouTube: embedded video request (GET) [~]    |
-| 26    | HTTP_TWITTER       | Twitter unencrypted traffic (GET/POST) [$] |
-| 27    | HTTP_DROPBOX       | Dropbox presence traffic (GET) [^]        |
-
-These values are different from 0 only for identified HTTP connections 
-(column no. 42). These constants are also used in the RRD data and in 
-histograms (decreased by one so that HTTP_GET is 0 and HTTP_GMAPS is 13).
-[+] HTTP_SOCIAL is a set of matchings tailored for Nasza-Klasa (PL) and IWIW
-(HU). Since IWIW seems to be based on OpenSocial (http://www.opensocial.org/),
-it should match also generic OpenSocial traffic. Probably not useful outside
-Poland or Hungary.
-[=] HTTP_FLASHVIDEO identify traffic from a few popular flash-based video
-distribution sites.
-[%] HTTP_YOUTUBE_204 and HTTP_YOUTUBE_VIDEO204 are counted as HTTP_YOUTUBE_VIDEO
-in RRDs and histograms (i.e. they are classified in idx4 ). 
-[~] HTTP_YOUTUBE_SITE_DIRECT and HTTP_YOUTUBE_SITE_EMBED are counted as HTTP_YOUTUBE_SITE
-and WEB_OTHER in RRDs and histograms (i.e. they are classified in idx15 ). 
-[$] HTTP_TWITTER refers just to Twitter unencrypted connections, mostly related to
-the Twitter widgets in web pages. HTTP_TWITTER is counted as HTTP_SOCIAL and WEB_SOCIAL in 
-RRDs and histograms (i.e. it is classified in idx16 ).
-[^] HTTP_DROPBOX refers to the presence/keep-alive connections maintained by the
-Dropbox client. Experimental. It is counted as HTTP_GET and WEB_OTHER in RRDs and 
-histograms.
-
-Due to the evolution of the Web, and the shift of traffic to TLS connections, 
-some specific HTTP classifications in column 44 have nowadays mostly a historical 
-reason only.
+The values of the protocols no longer classified are not reused, so the logs of older
+versions of Tstat remain consistent. Since `con_t` is a bitmask, combined values are possible.
