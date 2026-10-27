@@ -41,18 +41,26 @@ location).
 
 ## Build options
 
-Two features are selected at compile time:
+Two features are selected at compile time. Both are enabled by default, and can be disabled
+by setting them to `0`:
 
 | Option | Effect |
 |---|---|
-| `RRD_THREADED=1` | the RRD files are written by a separate thread, so that RRD updates do not stall the packet processing. Suggested for Libtstat used by tstat-dpdk |
-| `PACKET_STATS=1` | adds statistics on the first segments of each flow (sizes and inter-arrival times): the advanced set of `log_tcp_complete` and extra columns in `log_udp_complete` |
+| `RRD_THREADED` | the RRD files are written by a separate thread, so that RRD updates do not stall the packet processing. Suggested for Libtstat used by tstat-dpdk. With `RRD_THREADED=0`, the RRD files are written by the main thread |
+| `PACKET_STATS` | adds statistics on the first segments of each flow (sizes and inter-arrival times): the advanced set of `log_tcp_complete` and extra columns in `log_udp_complete`. With `PACKET_STATS=0`, these statistics are not computed, saving some memory and CPU time |
 
 The options are compiled in the object files, so run `make clean` when changing them.
-For example, to build and install Libtstat for
-[tstat-dpdk](https://github.com/Tstat-TCP-STatistic-and-Analysis-Tool/tstat-dpdk):
+For example, to build Tstat without them:
 
-    make libtstat RRD_THREADED=1 PACKET_STATS=1
+    make clean
+    make RRD_THREADED=0 PACKET_STATS=0
+    sudo make install
+
+To build and install both Tstat and Libtstat (e.g., for
+[tstat-dpdk](https://github.com/Tstat-TCP-STatistic-and-Analysis-Tool/tstat-dpdk)), build them
+before running `make install`, so that `sudo make install` does not compile anything as root:
+
+    make all libtstat
     sudo make install && sudo ldconfig
 
 Run `tstat -v` to check the version and the build information.

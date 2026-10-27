@@ -30,7 +30,7 @@ Columns 22-25 are `-` and `0` for non-QUIC flows.
 [$] If the `--enc` command line option is used, this field contains an encrypted,
 Base64-encoded value (see [Privacy](/Tstat-TCP-STatistic-and-Analysis-Tool/tstat/wiki/Privacy)).
 
-If Tstat has been built with `PACKET_STATS=1` (see
+Unless Tstat has been built with `PACKET_STATS=0` (see
 [Installation](/Tstat-TCP-STatistic-and-Analysis-Tool/tstat/wiki/Installation#build-options)), 52 more columns follow, with the same meaning
 as in the advanced set of [`log_tcp_complete`](/Tstat-TCP-STatistic-and-Analysis-Tool/tstat/wiki/Log-TCP-Complete-and-No-Complete#advanced-set)
 (except for the PSH-related ones): `c_pktsize_count`, `c_pktsize1` ... `c_pktsize10`, the

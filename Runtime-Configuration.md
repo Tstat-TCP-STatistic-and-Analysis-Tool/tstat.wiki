@@ -38,7 +38,7 @@ The `[options]` section controls the content of the logs:
     tcplog_end_to_end = 0   # End_to_End set of measures (RTT, TTL)
     tcplog_layer7 = 0       # Layer7 set of measures (TLS, HTTP, DNS)
     tcplog_options = 0      # TCP Options set of measures
-    tcplog_advanced = 0     # Advanced set of measures (requires PACKET_STATS=1)
+    tcplog_advanced = 0     # Advanced set of measures (not available with PACKET_STATS=0)
     httplog_full_url = 0    # partial (=1) or full (=2) URLs in log_http_complete
 
 The `tcplog_*` parameters add optional sets of columns to `log_tcp_complete` (see

@@ -13,7 +13,7 @@ others are optional and enabled in the `[options]` section of the
 | [End to End](#end-to-end-set) | `tcplog_end_to_end = 1` | 14 |
 | [TCP Options](#tcp-options-set) | `tcplog_options = 1` | 46 |
 | [Layer 7](#layer-7-set) | `tcplog_layer7 = 1` | 24 |
-| [Advanced](#advanced-set) | `tcplog_advanced = 1`, and Tstat built with `PACKET_STATS=1` | 76 |
+| [Advanced](#advanced-set) | `tcplog_advanced = 1`, and Tstat not built with `PACKET_STATS=0` | 76 |
 
 `log_tcp_nocomplete` always contains only the core set.
 
@@ -185,8 +185,8 @@ extensions, whose presence is encoded in the bitmap:
 
 ## Advanced set
 
-Statistics on the first messages and segments of the flow, available only if Tstat has been
-built with `PACKET_STATS=1` (see [Installation](/Tstat-TCP-STatistic-and-Analysis-Tool/tstat/wiki/Installation#build-options)); otherwise,
+Statistics on the first messages and segments of the flow, available unless Tstat has been
+built with `PACKET_STATS=0` (see [Installation](/Tstat-TCP-STatistic-and-Analysis-Tool/tstat/wiki/Installation#build-options)); otherwise,
 enabling the set adds no columns. All the columns are named in the header row:
 
 | Name | Description |
